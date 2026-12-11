@@ -43,9 +43,16 @@ Cmd+F leaves full screen.
 ## Shared folder
 
 The `shared` folder next to the script is shared with Mac OS 9 while it runs
-(AFP via netatalk, reachable only from the VM). In Mac OS 9, open Chooser >
-AppleShare > Server IP Address, enter `10.0.2.2:5480`, connect as Guest and
-pick `shared`. Check it there to mount it at every startup.
+(AFP via netatalk, reachable only from the VM). In Mac OS 9:
+
+1. Apple menu > Chooser, then click AppleShare.
+2. Click Server IP Address, enter `10.0.2.2:5480` and click Connect.
+3. Choose Guest and click Connect.
+4. In "Select the items you want to use", click `shared` to select it and click
+   OK. Ticking its checkbox only mounts it at every startup; it must also be
+   selected.
+5. Close Chooser. The `shared` volume appears on the desktop below the startup
+   disk; double-click it to open the host's `shared` folder.
 
 ## License
 

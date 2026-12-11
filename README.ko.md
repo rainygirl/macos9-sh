@@ -42,9 +42,16 @@ Cmd+F로 전체화면을 나갑니다.
 ## 공유 폴더
 
 스크립트 옆의 `shared` 폴더가 Mac OS 9 실행 중에 공유됩니다(netatalk AFP, VM에서만
-접속 가능). Mac OS 9에서 Chooser > AppleShare > Server IP Address에 `10.0.2.2:5480`을
-입력하고 Guest로 접속해 `shared`를 고릅니다. 거기서 체크해 두면 시작할 때마다
-자동으로 마운트됩니다.
+접속 가능). Mac OS 9에서:
+
+1. 애플 메뉴 > Chooser를 열고 AppleShare를 클릭합니다.
+2. Server IP Address를 누르고 `10.0.2.2:5480`을 입력한 뒤 Connect를 누릅니다.
+3. Guest를 고르고 Connect를 누릅니다.
+4. "Select the items you want to use" 목록에서 `shared`를 클릭해 선택하고 OK를
+   누릅니다. 오른쪽 체크박스는 시작할 때마다 자동 마운트하는 옵션일 뿐이라, 선택도
+   해야 합니다.
+5. Chooser를 닫으면 바탕화면의 시동 디스크 아래에 `shared` 볼륨이 생깁니다.
+   더블클릭하면 호스트의 `shared` 폴더가 열립니다.
 
 ## 라이선스
 
