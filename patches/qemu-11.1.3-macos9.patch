@@ -1,0 +1,302 @@
+diff --color -ru a/hw/display/edid-generate.c b/hw/display/edid-generate.c
+--- a/hw/display/edid-generate.c	2026-10-29 04:57:39
++++ b/hw/display/edid-generate.c	2026-12-11 17:13:42
+@@ -135,20 +135,34 @@
+     for (i = 0; i < ARRAY_SIZE(modes); i++) {
+         mode = modes + i;
+ 
+-        if ((maxx && mode->xres > maxx) ||
+-            (maxy && mode->yres > maxy)) {
++        /*
++         * With both xmax and ymax set, advertise only that exact mode.
++         * Mac OS 9 remembers its display mode as an index into the driver's
++         * mode list, so a single-entry list keeps it from switching modes.
++         */
++        if (maxx && maxy) {
++            if (mode->xres != maxx || mode->yres != maxy) {
++                continue;
++            }
++        } else if ((maxx && mode->xres > maxx) ||
++                   (maxy && mode->yres > maxy)) {
+             continue;
+         }
+ 
++        /*
++         * Prefer "established timings III" over standard timing slots:
++         * the Mac OS 9 qemu_vga.ndrv only parses established timings,
++         * so modes like 1440x900 would otherwise be invisible to it.
++         */
+         if (mode->byte) {
+             edid[mode->byte] |= (1 << mode->bit);
++        } else if (mode->xtra3 && xtra3) {
++            xtra3[mode->xtra3] |= (1 << mode->bit);
+         } else if (std < 54) {
+             rc = edid_std_mode(edid + std, mode->xres, mode->yres);
+             if (rc == 0) {
+                 std += 2;
+             }
+-        } else if (mode->xtra3 && xtra3) {
+-            xtra3[mode->xtra3] |= (1 << mode->bit);
+         }
+ 
+         if (dta && mode->dta) {
+diff --color -ru a/hw/display/vga.c b/hw/display/vga.c
+--- a/hw/display/vga.c	2026-10-29 04:57:39
++++ b/hw/display/vga.c	2026-12-11 16:18:35
+@@ -583,15 +583,20 @@
+         break;
+     }
+ 
+-    /* check width */
+-    r[VBE_DISPI_INDEX_XRES] &= ~7u;
++    /* check width (8-pixel alignment is only needed for planar 4bpp;
++     * keeping exact widths lets Mac OS 9 use e.g. 1470x956) */
++    if (bits == 4) {
++        r[VBE_DISPI_INDEX_XRES] &= ~7u;
++    }
+     if (r[VBE_DISPI_INDEX_XRES] == 0) {
+         r[VBE_DISPI_INDEX_XRES] = 8;
+     }
+     if (r[VBE_DISPI_INDEX_XRES] > VBE_DISPI_MAX_XRES) {
+         r[VBE_DISPI_INDEX_XRES] = VBE_DISPI_MAX_XRES;
+     }
+-    r[VBE_DISPI_INDEX_VIRT_WIDTH] &= ~7u;
++    if (bits == 4) {
++        r[VBE_DISPI_INDEX_VIRT_WIDTH] &= ~7u;
++    }
+     if (r[VBE_DISPI_INDEX_VIRT_WIDTH] > VBE_DISPI_MAX_XRES) {
+         r[VBE_DISPI_INDEX_VIRT_WIDTH] = VBE_DISPI_MAX_XRES;
+     }
+diff --color -ru a/ui/cocoa.m b/ui/cocoa.m
+--- a/ui/cocoa.m	2026-10-29 04:57:40
++++ b/ui/cocoa.m	2026-12-11 16:43:00
+@@ -105,6 +105,15 @@
+ 
+ static bool allow_events;
+ 
++/* Native full screen that covers the whole display, notch included,
++ * with integer (pixel-exact) scaling. */
++static bool notch_fs;
++/* macOS keeps native full screen windows below the camera housing, so while
++ * in the full screen Space the display is shown in a borderless auxiliary
++ * window covering the whole screen. */
++static NSWindow *notch_overlay;
++static NSWindow *mainWindow;
++
+ static NSInteger cbchangecount = -1;
+ static QemuClipboardInfo *cbinfo;
+ static QemuEvent cbevent;
+@@ -247,7 +256,12 @@
+         [trackingArea release];
+         screen.width = frameRect.size.width;
+         screen.height = frameRect.size.height;
+-        colorspace = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
++        /* Use the display's own color space so pixels are copied 1:1
++         * instead of being color-converted (and dithered) by macOS. */
++        colorspace = CGColorSpaceRetain([[[NSScreen mainScreen] colorSpace] CGColorSpace]);
++        if (!colorspace) {
++            colorspace = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
++        }
+ #if MAC_OS_X_VERSION_MAX_ALLOWED >= MAC_OS_VERSION_14_0
+         [self setClipsToBounds:YES];
+ #endif
+@@ -495,8 +509,35 @@
+     return size;
+ }
+ 
++- (void) layoutNotchFullScreen
++{
++    NSWindow *w = [self window];
++    NSScreen *s = [w screen] ? [w screen] : [NSScreen mainScreen];
++    NSRect f = [[w contentView] bounds];
++    CGFloat b = [s backingScaleFactor];
++    /* Allow up to 32 device pixels of overflow (cropped evenly), so a guest
++     * width rounded up to a multiple of 32 still gets an exact 2x. */
++    CGFloat k = floor(MIN((f.size.width * b + 32) / screen.width,
++                          (f.size.height * b + 32) / screen.height));
++    NSSize v;
++
++    if (k >= 1) {
++        v = NSMakeSize(screen.width * k / b, screen.height * k / b);
++    } else {
++        v = [self fixAspectRatio:f.size];
++    }
++    /* Top-aligned so the guest image reaches into the notch row. */
++    [self setFrame:NSMakeRect(floor((f.size.width - v.width) / 2 * b) / b,
++                              f.size.height - v.height,
++                              v.width, v.height)];
++}
++
+ - (void) resizeWindow
+ {
++    if (notch_fs) {
++        [self layoutNotchFullScreen];
++        return;
++    }
+     [[self window] setContentAspectRatio:NSMakeSize(screen.width, screen.height)];
+ 
+     if (!([[self window] styleMask] & NSWindowStyleMaskResizable)) {
+@@ -1126,6 +1167,18 @@
+ 
+ 
+ 
++@interface QemuWindow : NSWindow
++@end
++
++@implementation QemuWindow
++- (BOOL)canBecomeKeyWindow { return YES; }
++- (BOOL)canBecomeMainWindow { return YES; }
++- (NSRect)constrainFrameRect:(NSRect)frameRect toScreen:(NSScreen *)screen
++{
++    return notch_fs ? frameRect : [super constrainFrameRect:frameRect toScreen:screen];
++}
++@end
++
+ /*
+  ------------------------------------------------------
+     QemuCocoaAppController
+@@ -1136,6 +1189,7 @@
+ {
+ }
+ - (void)doToggleFullScreen:(id)sender;
++- (void)setNotchFullScreen:(BOOL)on;
+ - (void)showQEMUDoc:(id)sender;
+ - (void)zoomToFit:(id) sender;
+ - (void)displayConsole:(id)sender;
+@@ -1171,7 +1225,7 @@
+         }
+ 
+         // create a window
+-        window = [[NSWindow alloc] initWithContentRect:[cocoaView frame]
++        window = [[QemuWindow alloc] initWithContentRect:[cocoaView frame]
+             styleMask:NSWindowStyleMaskTitled|NSWindowStyleMaskMiniaturizable|NSWindowStyleMaskClosable
+             backing:NSBackingStoreBuffered defer:NO];
+         if(!window) {
+@@ -1179,9 +1233,17 @@
+             exit(1);
+         }
+         [window setAcceptsMouseMovedEvents:YES];
++        [window setColorSpace:[[NSScreen mainScreen] colorSpace]];
++        mainWindow = window;
+         [window setCollectionBehavior:NSWindowCollectionBehaviorFullScreenPrimary];
+         [window setTitle:qemu_name ? [NSString stringWithFormat:@"QEMU %s", qemu_name] : @"QEMU"];
+-        [window setContentView:cocoaView];
++        NSView *container = [[NSView alloc] initWithFrame:[cocoaView frame]];
++        [container setWantsLayer:YES];
++        [[container layer] setBackgroundColor:CGColorGetConstantColor(kCGColorBlack)];
++        [cocoaView setAutoresizingMask:NSViewWidthSizable | NSViewHeightSizable];
++        [container addSubview:cocoaView];
++        [window setContentView:container];
++        [container release];
+         [window makeKeyAndOrderFront:self];
+         [window center];
+         [window setDelegate: self];
+@@ -1250,13 +1312,66 @@
+     [cocoaView updateUIInfo];
+ }
+ 
++- (NSSize)window:(NSWindow *)window willUseFullScreenContentSize:(NSSize)proposedSize
++{
++    return proposedSize;
++}
++
++- (void)windowWillEnterFullScreen:(NSNotification *)notification
++{
++    notch_fs = true;
++}
++
+ - (void)windowDidEnterFullScreen:(NSNotification *)notification
+ {
++    NSWindow *w = [cocoaView window];
++    NSScreen *scr = [w screen] ? [w screen] : [NSScreen mainScreen];
++    NSView *container = [[w contentView] retain];
++
++    [w setContentView:[[[NSView alloc] initWithFrame:[container frame]] autorelease]];
++    notch_overlay = [[QemuWindow alloc] initWithContentRect:[scr frame]
++                                                  styleMask:NSWindowStyleMaskBorderless
++                                                    backing:NSBackingStoreBuffered
++                                                      defer:NO];
++    [notch_overlay setReleasedWhenClosed:NO];
++    [notch_overlay setCollectionBehavior:NSWindowCollectionBehaviorFullScreenAuxiliary];
++    /* Above the full screen Space's menu bar strip, which otherwise
++     * blacks out the notch row. */
++    [notch_overlay setLevel:NSMainMenuWindowLevel + 1];
++    [notch_overlay setBackgroundColor:[NSColor blackColor]];
++    [notch_overlay setColorSpace:[scr colorSpace]];
++    [notch_overlay setAcceptsMouseMovedEvents:YES];
++    [notch_overlay setContentView:container];
++    [container release];
++    [notch_overlay setFrame:[scr frame] display:YES];
++    [notch_overlay setDelegate:self];
++    [notch_overlay makeKeyAndOrderFront:nil];
++    [notch_overlay makeFirstResponder:cocoaView];
++    [cocoaView resizeWindow];
+     [cocoaView grabMouse];
+ }
+ 
++- (void)windowWillExitFullScreen:(NSNotification *)notification
++{
++    notch_fs = false;
++    if (notch_overlay) {
++        NSWindow *w = [notification object];
++        NSView *container = [[notch_overlay contentView] retain];
++        [notch_overlay setDelegate:nil];
++        [notch_overlay setContentView:[[[NSView alloc] init] autorelease]];
++        [notch_overlay orderOut:nil];
++        [notch_overlay release];
++        notch_overlay = nil;
++        [w setContentView:container];
++        [container release];
++        [w makeKeyAndOrderFront:nil];
++    }
++}
++
+ - (void)windowDidExitFullScreen:(NSNotification *)notification
+ {
++    NSWindow *w = [cocoaView window];
++    [cocoaView setFrame:[[w contentView] bounds]];
+     [cocoaView resizeWindow];
+     [cocoaView ungrabMouse];
+ }
+@@ -1307,9 +1422,19 @@
+  */
+ - (void) doToggleFullScreen:(id)sender
+ {
+-    [[cocoaView window] toggleFullScreen:sender];
++    [self setNotchFullScreen:(notch_overlay == nil)];
+ }
+ 
++- (void) setNotchFullScreen:(BOOL)on
++{
++    NSWindow *w = notch_overlay ? mainWindow : [cocoaView window];
++    BOOL isFs = ([w styleMask] & NSWindowStyleMaskFullScreen) != 0;
++
++    if (on != isFs) {
++        [w toggleFullScreen:nil];
++    }
++}
++
+ - (void) setFullGrab:(id)sender
+ {
+     COCOA_DEBUG("QemuCocoaAppController: setFullGrab\n");
+@@ -1979,9 +2104,6 @@
+     [NSApp setDelegate:controller];
+ 
+     /* if fullscreen mode is to be used */
+-    if (opts->has_full_screen && opts->full_screen) {
+-        [[cocoaView window] toggleFullScreen: nil];
+-    }
+     if (opts->u.cocoa.has_full_grab && opts->u.cocoa.full_grab) {
+         [controller setFullGrab: nil];
+     }
+@@ -2003,6 +2125,10 @@
+ 
+     if (opts->u.cocoa.has_zoom_interpolation && opts->u.cocoa.zoom_interpolation) {
+         zoom_interpolation = kCGInterpolationLow;
++    }
++
++    if (opts->has_full_screen && opts->full_screen) {
++        [controller setNotchFullScreen:YES];
+     }
+ 
+     create_initial_menus();

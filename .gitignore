@@ -1,0 +1,7 @@
+/qemu/
+/.build/
+*.img
+*.iso
+*.iso.part
+.installing
+.DS_Store
