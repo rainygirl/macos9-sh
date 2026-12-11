@@ -5,3 +5,5 @@
 *.iso.part
 .installing
 .DS_Store
+/shared/
+/.afp/

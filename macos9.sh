@@ -27,6 +27,12 @@ https://old.mac.gdn/apps/Mac_OS_9.2.2_Universal_Install.iso"
 DISK_SIZE=${DISK_SIZE:-8g}
 INSTALLING="$DIR/.installing"
 
+# Host folder shared with Mac OS 9 over AFP (netatalk, localhost only).
+# In Mac OS 9: Chooser > AppleShare > Server IP Address: 10.0.2.2:5480
+SHARE="$DIR/shared"
+AFP_DIR="$DIR/.afp"
+AFP_PORT=5480
+
 # Guest resolution = screen size in points (shown at 2x on Retina). The width
 # is rounded up to a multiple of 32: Mac OS 9 draws skewed with row sizes that
 # are not 32-byte aligned. The extra pixel or so is cropped at the edges.
@@ -150,12 +156,47 @@ case "$(file -b "$IMG")" in
   *)      FMT=raw ;;
 esac
 
+# ---------------------------------------------------------------- shared folder
+start_share() {
+  if ! command -v brew >/dev/null || ! brew list --formula netatalk >/dev/null 2>&1; then
+    log "Installing netatalk (shared folder)"
+    HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK=1 brew install --quiet netatalk ||
+      { echo "  netatalk unavailable: no shared folder this time."; return 0; }
+  fi
+  if lsof -nP -iTCP:"$AFP_PORT" -sTCP:LISTEN >/dev/null 2>&1; then
+    echo "  Port $AFP_PORT is in use: no shared folder this time."; return 0
+  fi
+  mkdir -p "$SHARE" "$AFP_DIR/db"
+  # Listen on loopback only; QEMU's user network maps the guest's 10.0.2.2
+  # to the host's 127.0.0.1, so only the guest can reach it.
+  cat > "$AFP_DIR/afp.conf" <<EOF
+[Global]
+afp listen = 127.0.0.1
+afp port = $AFP_PORT
+uam list = uams_guest.so
+guest account = $(id -un)
+server name = macos9-host
+zeroconf = no
+log file = $AFP_DIR/afpd.log
+vol dbpath = $AFP_DIR/db
+
+[shared]
+path = $SHARE
+EOF
+  "$(brew --prefix netatalk)/sbin/netatalk" -d -F "$AFP_DIR/afp.conf" >/dev/null 2>&1 &
+  AFP_PID=$!
+  trap 'kill "$AFP_PID" 2>/dev/null' EXIT INT TERM
+  echo "  Shared folder: $SHARE"
+  echo "  In Mac OS 9: Chooser > AppleShare > Server IP Address: 10.0.2.2:$AFP_PORT, Guest."
+}
+
 run_qemu() {
   "$QEMU" -M mac99 -m 1G -cpu G4 \
     -device usb-mouse -device usb-kbd \
     -prom-env "vga-ndrv?=true" -g "${RES}x32" \
     -vga none -device VGA,xmax=1440,ymax=900 \
     -display cocoa,full-screen=on \
+    -nic user,model=sungem \
     -drive file="$IMG",format="$FMT" "$@"
 }
 
@@ -181,4 +222,5 @@ fi
 
 # ---------------------------------------------------------------- boot
 log "Booting Mac OS 9 at $RES (2x). Ctrl+Alt+G releases the mouse, Cmd+F leaves full screen."
+start_share
 run_qemu -boot c

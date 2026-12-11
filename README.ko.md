@@ -19,7 +19,7 @@ Mac OS 9으로 부팅합니다.
 아래 Homebrew 패키지 중 없는 것만 설치합니다. 이미 설치된 패키지는 업그레이드하지
 않습니다.
 
-`ninja` `pkgconf` `glib` `pixman` `libslirp` `dtc` `capstone`
+`ninja` `pkgconf` `glib` `pixman` `libslirp` `dtc` `capstone` `netatalk`
 
 ## 설치
 
@@ -38,6 +38,13 @@ cd macos9-sh
 
 `./macos9.sh`를 다시 실행하면 Mac OS 9으로 부팅합니다. Ctrl+Alt+G로 마우스를 풀고,
 Cmd+F로 전체화면을 나갑니다.
+
+## 공유 폴더
+
+스크립트 옆의 `shared` 폴더가 Mac OS 9 실행 중에 공유됩니다(netatalk AFP, VM에서만
+접속 가능). Mac OS 9에서 Chooser > AppleShare > Server IP Address에 `10.0.2.2:5480`을
+입력하고 Guest로 접속해 `shared`를 고릅니다. 거기서 체크해 두면 시작할 때마다
+자동으로 마운트됩니다.
 
 ## 라이선스
 

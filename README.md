@@ -19,7 +19,7 @@ install, every run boots straight into Mac OS 9.
 The script installs whichever of these Homebrew packages are missing; it does
 not upgrade packages you already have:
 
-`ninja` `pkgconf` `glib` `pixman` `libslirp` `dtc` `capstone`
+`ninja` `pkgconf` `glib` `pixman` `libslirp` `dtc` `capstone` `netatalk`
 
 ## Install
 
@@ -39,6 +39,13 @@ The installer CD boots. Then:
 
 Run `./macos9.sh` again to boot Mac OS 9. Ctrl+Alt+G releases the mouse and
 Cmd+F leaves full screen.
+
+## Shared folder
+
+The `shared` folder next to the script is shared with Mac OS 9 while it runs
+(AFP via netatalk, reachable only from the VM). In Mac OS 9, open Chooser >
+AppleShare > Server IP Address, enter `10.0.2.2:5480`, connect as Guest and
+pick `shared`. Check it there to mount it at every startup.
 
 ## License
 
